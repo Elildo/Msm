@@ -1,0 +1,6 @@
+{
+  "name": "MsgSimples",
+  "description": "Aplicativo simples e rápido de mensagens instantâneas em tempo real com envio de arquivos e reações.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

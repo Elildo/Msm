@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile for simple instant messaging",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase user ID" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "email": { "type": "string", "description": "User Google email address" },
+        "statusText": { "type": "string", "description": "Optional short bio or status message" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Direct instant messaging chat between two participants",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "Unique chat room identifier" },
+        "participantIds": { "type": "array", "description": "Sorted list of the two user IDs in the chat" },
+        "participantNames": { "type": "object", "description": "Map of user ID to display name" },
+        "lastMessageSnippet": { "type": "string", "description": "Preview text of the latest message" },
+        "lastSenderId": { "type": "string", "description": "User ID of the sender of the latest message" },
+        "lastMessageTimestamp": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "typingUserIds": { "type": "array", "description": "List of user IDs currently typing" },
+        "typingTimestamp": { "type": "string", "format": "date-time", "description": "Server timestamp of last typing activity" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["chatId", "participantIds", "participantNames", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Plain instant message with optional file attachment, reply quote, reaction, and read receipt",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "description": "ID of the chat conversation" },
+        "senderId": { "type": "string", "description": "User ID of the message sender" },
+        "recipientId": { "type": "string", "description": "User ID of the message recipient" },
+        "participantIds": { "type": "array", "description": "List of senderId and recipientId for subcollection rule evaluation" },
+        "text": { "type": "string", "description": "Plain message text" },
+        "replyToText": { "type": "string", "description": "Optional quoted snippet of the message being replied to" },
+        "fileType": { "type": "string", "description": "Optional attachment category (image, audio, video, document)" },
+        "fileName": { "type": "string", "description": "Original attachment file name" },
+        "fileSizeBytes": { "type": "integer", "description": "Attachment size in bytes" },
+        "fileDataBase64": { "type": "string", "description": "Base64 file bytes for small attachments, or [CHUNKED] when split" },
+        "totalChunks": { "type": "integer", "description": "Total number of chunks when attachment is segmented" },
+        "reactionEmoji": { "type": "string", "description": "Emoji reaction on the message" },
+        "readByRecipient": { "type": "boolean", "description": "Whether recipient has read the message" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["chatId", "senderId", "recipientId", "participantIds", "text", "createdAt", "updatedAt"]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Base64 attachment segment for larger files up to 15MB",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array", "description": "List of the two user IDs in the chat" },
+        "chunkIndex": { "type": "integer", "description": "0-based chunk sequence index" },
+        "totalChunks": { "type": "integer", "description": "Total number of chunks" },
+        "dataChunk": { "type": "string", "description": "Base64 payload segment" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp submitted via FieldValue.serverTimestamp()" }
+      },
+      "required": ["participantIds", "chunkIndex", "totalChunks", "dataChunk", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profiles for instant messaging contact discovery"
+    },
+    "/chats/{chatId}": {
+      "schema": "ChatRoom",
+      "description": "Direct messaging rooms between pairs of users"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Instant messages and attachment metadata"
+    },
+    "/chats/{chatId}/messages/{messageId}/chunks/{chunkId}": {
+      "schema": "FileChunk",
+      "description": "Base64 chunks for large file transfers"
+    }
+  }
+}

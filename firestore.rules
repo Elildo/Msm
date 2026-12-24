@@ -1,0 +1,152 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() > 0 && data.email.size() <= 120 &&
+             (!('statusText' in data) || (data.statusText is string && data.statusText.size() <= 140));
+    }
+
+    function isValidChatRoom(data) {
+      return data.chatId is string && data.chatId.size() > 0 && data.chatId.size() <= 128 &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             data.participantNames is map &&
+             (!('lastMessageSnippet' in data) || (data.lastMessageSnippet is string && data.lastMessageSnippet.size() <= 200)) &&
+             (!('lastSenderId' in data) || (data.lastSenderId is string && data.lastSenderId.size() <= 128)) &&
+             (!('lastMessageTimestamp' in data) || (data.lastMessageTimestamp is timestamp && data.lastMessageTimestamp <= request.time)) &&
+             (!('typingUserIds' in data) || (data.typingUserIds is list && data.typingUserIds.size() <= 2)) &&
+             (!('typingTimestamp' in data) || (data.typingTimestamp is timestamp && data.typingTimestamp <= request.time));
+    }
+
+    function isValidChatMessage(data) {
+      return data.chatId is string && data.chatId.size() > 0 && data.chatId.size() <= 128 &&
+             data.senderId is string && data.senderId.size() > 0 && data.senderId.size() <= 128 &&
+             data.recipientId is string && data.recipientId.size() > 0 && data.recipientId.size() <= 128 &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             data.text is string && data.text.size() <= 4000 &&
+             (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 300)) &&
+             (!('fileType' in data) || (data.fileType is string && data.fileType.size() <= 50)) &&
+             (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 200)) &&
+             (!('fileSizeBytes' in data) || (data.fileSizeBytes is int && data.fileSizeBytes >= 0)) &&
+             (!('fileDataBase64' in data) || (data.fileDataBase64 is string && data.fileDataBase64.size() <= 900000)) &&
+             (!('totalChunks' in data) || (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 60)) &&
+             (!('reactionEmoji' in data) || (data.reactionEmoji is string && data.reactionEmoji.size() <= 16)) &&
+             (!('readByRecipient' in data) || data.readByRecipient is bool);
+    }
+
+    // 1. User Profiles
+    match /users/{userId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       incoming().userId == userId &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'statusText', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'statusText', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 2. Chat Rooms
+    match /chats/{chatId} {
+      allow get, list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid in incoming().participantIds &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().keys().hasAll(['chatId', 'participantIds', 'participantNames', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['chatId', 'participantIds', 'participantNames', 'lastMessageSnippet', 'lastSenderId', 'lastMessageTimestamp', 'typingUserIds', 'typingTimestamp', 'createdAt', 'updatedAt']) &&
+                       isValidChatRoom(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid in existing().participantIds &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidChatRoom(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageSnippet', 'lastSenderId', 'lastMessageTimestamp', 'typingUserIds', 'typingTimestamp', 'updatedAt', 'participantNames']);
+
+      allow delete: if false;
+
+      // 3. Messages Subcollection
+      match /messages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == incoming().senderId &&
+                         request.auth.uid in incoming().participantIds &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasAll(['chatId', 'senderId', 'recipientId', 'participantIds', 'text', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['chatId', 'senderId', 'recipientId', 'participantIds', 'text', 'replyToText', 'fileType', 'fileName', 'fileSizeBytes', 'fileDataBase64', 'totalChunks', 'reactionEmoji', 'readByRecipient', 'createdAt', 'updatedAt']) &&
+                         isValidChatMessage(incoming());
+
+        allow update: if isSignedIn() &&
+                         request.auth.uid in existing().participantIds &&
+                         incoming().chatId == existing().chatId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().recipientId == existing().recipientId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reactionEmoji', 'readByRecipient', 'updatedAt']) &&
+                         (!('reactionEmoji' in incoming()) || (incoming().reactionEmoji is string && incoming().reactionEmoji.size() <= 16)) &&
+                         (!('readByRecipient' in incoming()) || incoming().readByRecipient is bool);
+
+        allow delete: if isSignedIn() && request.auth.uid == existing().senderId;
+
+        // 4. File Chunks Subcollection (for attachments up to 15MB)
+        match /chunks/{chunkId} {
+          allow get, list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+          allow create: if isSignedIn() &&
+                           request.auth.uid in incoming().participantIds &&
+                           incoming().keys().hasAll(['participantIds', 'chunkIndex', 'totalChunks', 'dataChunk', 'createdAt']) &&
+                           incoming().keys().hasOnly(['participantIds', 'chunkIndex', 'totalChunks', 'dataChunk', 'createdAt']) &&
+                           incoming().participantIds is list && incoming().participantIds.size() == 2 &&
+                           incoming().participantIds[0] is string && incoming().participantIds[1] is string &&
+                           incoming().chunkIndex is int && incoming().chunkIndex >= 0 &&
+                           incoming().totalChunks is int && incoming().totalChunks > 0 && incoming().totalChunks <= 60 &&
+                           incoming().dataChunk is string && incoming().dataChunk.size() > 0 && incoming().dataChunk.size() <= 800000 &&
+                           incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+          allow update: if false;
+          allow delete: if isSignedIn() && request.auth.uid in existing().participantIds;
+        }
+      }
+    }
+  }
+}
